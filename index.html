@@ -1,0 +1,1036 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="google-adsense-account" content="ca-pub-8959470748899668">
+    <title>The Diminished Chord</title>
+
+    <script>
+      // Bootstrap window.TOUCH_MAPPING from localStorage before the game module loads.
+      // TouchButtonMapper.js will overwrite this after auth syncs from Supabase.
+      ;(function () {
+        var defaults = { a:'ArrowUp', b:'Space', x:'Semicolon', y:'Space', l:'Slash', r:'KeyQ', start:'Semicolon', select:'KeyR' }
+        try {
+          var saved = JSON.parse(localStorage.getItem('tdc_touch_mapping_v1') || '{}')
+          window.TOUCH_MAPPING = Object.assign({}, defaults, saved)
+        } catch (e) {
+          window.TOUCH_MAPPING = Object.assign({}, defaults)
+        }
+      })()
+    </script>
+    <script type="module" src="/src/main.js"></script>
+
+    <script
+      async
+      crossorigin="anonymous"
+      src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8959470748899668"
+    ></script>
+    <script>
+      window.adsbygoogle = window.adsbygoogle || []
+      var adBreak = (adConfig = function (o) {
+        adsbygoogle.push(o)
+      })
+      adConfig({ sound: "on", preloadAdBreaks: "on" })
+    </script>
+
+    <style>
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+      }
+
+      html, body {
+        background: #0a0a0f;
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        position: fixed;
+        top: 0;
+        left: 0;
+      }
+
+      #game-container {
+        position: absolute;
+        top: 0; left: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      /* ─────────────────────────────────────────
+         TOUCH OVERLAY  — full screen, z 1000
+         Individual buttons opt in to pointer-events
+         ───────────────────────────────────────── */
+      #touch-overlay {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 1000;
+        overflow: visible;
+      }
+
+      /* Every on-screen control element */
+      .tc-btn {
+        position: absolute;
+        pointer-events: auto;
+        touch-action: manipulation; /* allows pinch-to-zoom; blocks accidental scroll */
+        user-select: none;
+        -webkit-user-select: none;
+        /* centered on left/top coordinates */
+        transform: translate(-50%, -50%);
+        transition: box-shadow 0.12s;
+      }
+
+      /* ─── Edit mode — highlight every button ─── */
+      #touch-overlay.edit-mode .tc-btn {
+        outline: 2px solid rgba(0, 220, 255, 0.75);
+        border-radius: 14px !important;
+        box-shadow: 0 0 22px rgba(0, 200, 255, 0.35) !important;
+      }
+
+      /* Resize corner handle */
+      .tc-resize-handle {
+        position: absolute;
+        bottom: -6px;
+        right: -6px;
+        width: 26px;
+        height: 26px;
+        background: rgba(0, 220, 255, 0.92);
+        border-radius: 6px;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        font-size: 13px;
+        color: #000;
+        font-weight: bold;
+        cursor: se-resize;
+        z-index: 20;
+        touch-action: none;
+        pointer-events: auto;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+      }
+      #touch-overlay.edit-mode .tc-resize-handle { display: flex; }
+
+      /* ─────────────────────────────────────────
+         D-PAD — arrows scale with container via
+         a CSS custom property updated by JS
+         ───────────────────────────────────────── */
+      #tc-dpad {
+        --dpad-sz: 148px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 50% 50%,
+          rgba(35, 35, 60, 0.78) 0%,
+          rgba(10, 10, 22, 0.55) 75%,
+          transparent 100%);
+      }
+
+      .dpad-arrow {
+        position: absolute;
+        width: calc(var(--dpad-sz) * 0.295);
+        height: calc(var(--dpad-sz) * 0.295);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 10px;
+        background: rgba(45, 45, 75, 0.88);
+        border: 1.5px solid rgba(110, 110, 155, 0.55);
+        color: rgba(170, 170, 210, 0.9);
+        font-size: calc(var(--dpad-sz) * 0.12);
+        pointer-events: none;
+        transition: background 0.06s, color 0.06s, transform 0.05s;
+      }
+
+      .dpad-arrow.pressed {
+        background: rgba(0, 190, 255, 0.38);
+        border-color: rgba(0, 230, 255, 0.7);
+        color: #00eeff;
+      }
+
+      .dpad-up    { top: 3%;  left: 50%; transform: translateX(-50%); }
+      .dpad-down  { bottom: 3%; left: 50%; transform: translateX(-50%); }
+      .dpad-left  { left: 3%;  top: 50%; transform: translateY(-50%); }
+      .dpad-right { right: 3%; top: 50%; transform: translateY(-50%); }
+
+      .dpad-up.pressed    { transform: translateX(-50%) scale(0.88); }
+      .dpad-down.pressed  { transform: translateX(-50%) scale(0.88); }
+      .dpad-left.pressed  { transform: translateY(-50%) scale(0.88); }
+      .dpad-right.pressed { transform: translateY(-50%) scale(0.88); }
+
+      .dpad-center-dot {
+        position: absolute;
+        top: 50%; left: 50%;
+        transform: translate(-50%, -50%);
+        width: calc(var(--dpad-sz) * 0.20);
+        height: calc(var(--dpad-sz) * 0.20);
+        background: rgba(38, 38, 65, 0.95);
+        border-radius: 50%;
+        pointer-events: none;
+      }
+
+      /* ─────────────────────────────────────────
+         ACTION BUTTONS  (A / B)
+         ───────────────────────────────────────── */
+      .tc-action-btn {
+        border-radius: 50%;
+        border: 3px solid;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        font-family: -apple-system, sans-serif;
+        transition: filter 0.07s;
+        cursor: pointer;
+      }
+
+      .tc-action-btn.pressed {
+        filter: brightness(1.45);
+        transform: translate(-50%, -50%) scale(1.14) !important;
+      }
+
+      #tc-a {
+        background: rgba(28, 145, 100, 0.88);
+        border-color: rgba(60, 200, 150, 0.88);
+        box-shadow: 0 0 20px rgba(40, 210, 140, 0.22);
+      }
+
+      #tc-b {
+        background: rgba(130, 50, 175, 0.88);
+        border-color: rgba(180, 90, 230, 0.88);
+        box-shadow: 0 0 20px rgba(180, 80, 255, 0.22);
+      }
+
+      #tc-x {
+        background: rgba(60, 120, 205, 0.88);
+        border-color: rgba(110, 170, 255, 0.88);
+        box-shadow: 0 0 18px rgba(100, 160, 255, 0.22);
+      }
+
+      #tc-y {
+        background: rgba(195, 160, 20, 0.88);
+        border-color: rgba(250, 220, 70, 0.88);
+        box-shadow: 0 0 18px rgba(240, 210, 50, 0.22);
+      }
+
+      /* ─── SHOULDER BUTTONS  (L / R) ─── */
+      .tc-shoulder-btn {
+        border-radius: 12px;
+        border: 2px solid;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: -apple-system, sans-serif;
+        font-size: 14px;
+        font-weight: 900;
+        letter-spacing: 1px;
+        transition: filter 0.07s;
+        cursor: pointer;
+      }
+
+      .tc-shoulder-btn.pressed {
+        filter: brightness(1.45);
+        transform: translate(-50%, -50%) scale(1.1) !important;
+      }
+
+      #tc-l {
+        background: rgba(42, 95, 140, 0.88);
+        border-color: rgba(80, 150, 210, 0.8);
+        color: rgba(180, 220, 255, 0.95);
+        box-shadow: 0 0 14px rgba(70, 140, 220, 0.2);
+      }
+
+      #tc-r {
+        background: rgba(140, 55, 42, 0.88);
+        border-color: rgba(210, 100, 80, 0.8);
+        color: rgba(255, 200, 180, 0.95);
+        box-shadow: 0 0 14px rgba(220, 90, 70, 0.2);
+      }
+
+      .tc-action-btn .btn-label {
+        color: #fff;
+        font-size: 22px;
+        font-weight: 900;
+        line-height: 1;
+        pointer-events: none;
+      }
+
+      .tc-action-btn .btn-sub {
+        color: rgba(255,255,255,0.55);
+        font-size: 9px;
+        letter-spacing: 0.6px;
+        margin-top: 2px;
+        pointer-events: none;
+      }
+
+      /* ─────────────────────────────────────────
+         MENU BUTTONS  (START / SELECT)
+         ───────────────────────────────────────── */
+      .tc-menu-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(44, 44, 72, 0.92);
+        border: 1.5px solid rgba(95, 95, 140, 0.65);
+        border-radius: 22px;
+        color: rgba(175, 175, 215, 0.92);
+        font-family: -apple-system, sans-serif;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 1.2px;
+        cursor: pointer;
+        transition: background 0.07s, color 0.07s;
+        white-space: nowrap;
+      }
+
+      .tc-menu-btn.pressed {
+        background: rgba(90, 90, 135, 1);
+        color: #fff;
+        transform: translate(-50%, -50%) scale(1.07) !important;
+      }
+
+      /* ─────────────────────────────────────────
+         EDIT-MODE TOOLBAR  (top-center)
+         ───────────────────────────────────────── */
+      #touch-edit-toolbar {
+        position: fixed;
+        top: max(10px, env(safe-area-inset-top));
+        left: 50%;
+        transform: translateX(-50%);
+        display: none;
+        align-items: center;
+        gap: 14px;
+        background: rgba(0, 5, 22, 0.94);
+        border: 1.5px solid rgba(0, 210, 255, 0.55);
+        border-radius: 14px;
+        padding: 9px 18px;
+        z-index: 2002;
+        pointer-events: auto;
+        box-shadow: 0 4px 24px rgba(0, 180, 255, 0.18);
+        white-space: nowrap;
+      }
+
+      #touch-edit-toolbar.visible { display: flex; }
+
+      .edit-hint {
+        color: rgba(0, 210, 255, 0.72);
+        font-family: -apple-system, sans-serif;
+        font-size: 11px;
+        letter-spacing: 0.4px;
+      }
+
+      .edit-toolbar-btn {
+        padding: 6px 15px;
+        border-radius: 8px;
+        font-family: -apple-system, sans-serif;
+        font-size: 12px;
+        font-weight: 700;
+        border: none;
+        cursor: pointer;
+        transition: filter 0.08s;
+      }
+
+      .edit-toolbar-btn:active { filter: brightness(1.3); }
+
+      #touch-done-btn  { background: rgba(0, 200, 100, 0.92); color: #000; }
+      #touch-reset-btn { background: rgba(210, 70, 70, 0.88);  color: #fff; }
+
+      /* ─────────────────────────────────────────
+         FLOATING UI BAR  (top-right corner)
+         fullscreen + edit toggle
+         ───────────────────────────────────────── */
+      #touch-ui-bar {
+        position: fixed;
+        top: max(10px, env(safe-area-inset-top));
+        right: max(10px, env(safe-area-inset-right));
+        display: none;
+        flex-direction: row;
+        gap: 8px;
+        z-index: 2001;
+        pointer-events: auto;
+      }
+
+      .ui-bar-btn {
+        width: 44px;
+        height: 44px;
+        background: rgba(22, 22, 40, 0.88);
+        border: 1.5px solid rgba(75, 75, 115, 0.65);
+        border-radius: 11px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: rgba(180, 180, 220, 0.9);
+        font-size: 18px;
+        cursor: pointer;
+        transition: background 0.08s, color 0.08s, border-color 0.08s;
+      }
+
+      .ui-bar-btn:active {
+        background: rgba(55, 55, 95, 1);
+        color: #fff;
+        border-color: rgba(0, 200, 255, 0.6);
+      }
+
+      .ui-bar-btn.edit-active {
+        background: rgba(0, 180, 255, 0.22);
+        border-color: rgba(0, 200, 255, 0.7);
+        color: #00deff;
+      }
+
+      .ui-bar-btn svg { pointer-events: none; }
+
+      /* swap fullscreen icons */
+      .fs-exit { display: none; }
+      :fullscreen .fs-enter,
+      :-webkit-full-screen .fs-enter { display: none; }
+      :fullscreen .fs-exit,
+      :-webkit-full-screen .fs-exit  { display: block; }
+
+      /* ─────────────────────────────────────────
+         RESPONSIVE ARROW SIZE  (smaller dpad arrows
+         when the dpad is made small by user)
+         ───────────────────────────────────────── */
+      @media (max-width: 420px) {
+        .dpad-arrow { width: 38px; height: 38px; font-size: 15px; }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Phaser canvas lands here -->
+    <div id="game-container"></div>
+
+    <!-- ─────────────────────────────────────────
+         FREE-FORM TOUCH OVERLAY
+         Each .tc-btn is independently positionable
+         ───────────────────────────────────────── -->
+    <div id="touch-overlay">
+
+      <!-- D-Pad — the whole container handles swipe/slide direction -->
+      <div class="tc-btn" id="tc-dpad">
+        <div class="dpad-arrow dpad-up"    id="dpad-ind-up">▲</div>
+        <div class="dpad-arrow dpad-down"  id="dpad-ind-down">▼</div>
+        <div class="dpad-arrow dpad-left"  id="dpad-ind-left">◀</div>
+        <div class="dpad-arrow dpad-right" id="dpad-ind-right">▶</div>
+        <div class="dpad-center-dot"></div>
+        <div class="tc-resize-handle">⤡</div>
+      </div>
+
+      <!-- A Button (Jump / Confirm) -->
+      <button class="tc-btn tc-action-btn" id="tc-a">
+        <span class="btn-label">A</span>
+        <span class="btn-sub">JUMP</span>
+        <div class="tc-resize-handle">⤡</div>
+      </button>
+
+      <!-- B Button (Run / Back) -->
+      <button class="tc-btn tc-action-btn" id="tc-b">
+        <span class="btn-label">B</span>
+        <span class="btn-sub">RUN</span>
+        <div class="tc-resize-handle">⤡</div>
+      </button>
+
+      <!-- X Button (Semicolon) -->
+      <button class="tc-btn tc-action-btn" id="tc-x">
+        <span class="btn-label">X</span>
+        <div class="tc-resize-handle">⤡</div>
+      </button>
+
+      <!-- Y Button (Space / run alternate) -->
+      <button class="tc-btn tc-action-btn" id="tc-y">
+        <span class="btn-label">Y</span>
+        <div class="tc-resize-handle">⤡</div>
+      </button>
+
+      <!-- L Shoulder Button -->
+      <button class="tc-btn tc-shoulder-btn" id="tc-l">
+        L
+        <div class="tc-resize-handle">⤡</div>
+      </button>
+
+      <!-- R Shoulder Button -->
+      <button class="tc-btn tc-shoulder-btn" id="tc-r">
+        R
+        <div class="tc-resize-handle">⤡</div>
+      </button>
+
+      <!-- START Button (Pause menu) -->
+      <button class="tc-btn tc-menu-btn" id="tc-start">
+        ▶ MENU
+        <div class="tc-resize-handle">⤡</div>
+      </button>
+
+      <!-- SELECT Button (Settings) -->
+      <button class="tc-btn tc-menu-btn" id="tc-select">
+        ⚙ SET
+        <div class="tc-resize-handle">⤡</div>
+      </button>
+    </div>
+
+    <!-- Edit-mode toolbar — appears at top when editing layout -->
+    <div id="touch-edit-toolbar">
+      <button class="edit-toolbar-btn" id="touch-reset-btn">↺ RESET</button>
+      <span class="edit-hint">DRAG TO MOVE · DRAG ⤡ TO RESIZE</span>
+      <button class="edit-toolbar-btn" id="touch-done-btn">✓ DONE</button>
+    </div>
+
+    <!-- Floating utility buttons — top-right corner -->
+    <div id="touch-ui-bar">
+      <!-- Edit layout (touch devices only) -->
+      <button class="ui-bar-btn" id="ctrl-edit-btn" title="Customize touch controls">✏</button>
+      <!-- Fullscreen (all devices) -->
+      <button class="ui-bar-btn" id="fullscreen-btn" title="Toggle fullscreen">
+        <svg class="fs-enter" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+        </svg>
+        <svg class="fs-exit" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>
+        </svg>
+      </button>
+    </div>
+
+    <script>
+      (function () {
+        /* ─────────────────────────────────────────
+           DEVICE DETECTION
+           ───────────────────────────────────────── */
+        const isTouchDevice = (
+          'ontouchstart' in window ||
+          navigator.maxTouchPoints > 0 ||
+          navigator.msMaxTouchPoints > 0
+        );
+
+        /* ─────────────────────────────────────────
+           VIRTUAL CONTROLS STATE  (read by Phaser)
+           ───────────────────────────────────────── */
+        window.virtualControlsState = {
+          left: false, right: false,
+          up: false, down: false,
+          a: false, b: false,
+          start: false, select: false
+        };
+
+        /* ─────────────────────────────────────────
+           LAYOUT PERSISTENCE
+           Positions: cx/cy = center as % of screen
+           Sizes: pixels (consistent physical size)
+           ───────────────────────────────────────── */
+        const STORAGE_KEY = 'tdc_mobile_layout_v3';
+
+        function getDefaultLayout() {
+          // Two sensible defaults depending on orientation
+          const landscape = window.innerWidth > window.innerHeight;
+          return {
+            enabled: isTouchDevice,
+            buttons: landscape ? {
+              dpad:   { cx: 13,  cy: 75, size: 148 },
+              a:      { cx: 87,  cy: 73, size: 74  },
+              b:      { cx: 93,  cy: 84, size: 74  },
+              x:      { cx: 80,  cy: 73, size: 64  },
+              y:      { cx: 87,  cy: 84, size: 64  },
+              l:      { cx: 8,   cy: 17, w: 78, h: 32 },
+              r:      { cx: 92,  cy: 17, w: 78, h: 32 },
+              start:  { cx: 60,  cy: 92, w: 76,  h: 34 },
+              select: { cx: 47,  cy: 92, w: 76,  h: 34 },
+            } : {
+              dpad:   { cx: 18,  cy: 80, size: 148 },
+              a:      { cx: 84,  cy: 79, size: 74  },
+              b:      { cx: 91,  cy: 88, size: 74  },
+              x:      { cx: 77,  cy: 79, size: 64  },
+              y:      { cx: 84,  cy: 88, size: 64  },
+              l:      { cx: 7,   cy: 13, w: 70, h: 30 },
+              r:      { cx: 93,  cy: 13, w: 70, h: 30 },
+              start:  { cx: 60,  cy: 95, w: 74,  h: 34 },
+              select: { cx: 45,  cy: 95, w: 74,  h: 34 },
+            }
+          };
+        }
+
+        function loadLayout() {
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (raw) {
+              const saved = JSON.parse(raw);
+              const def = getDefaultLayout();
+              return {
+                enabled: saved.enabled !== undefined ? saved.enabled : def.enabled,
+                buttons: Object.assign({}, def.buttons, saved.buttons)
+              };
+            }
+          } catch (_) {}
+          return getDefaultLayout();
+        }
+
+        function saveLayout() {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(layout));
+          } catch (_) {}
+          if (typeof window.syncMobileLayout === 'function') {
+            window.syncMobileLayout(layout);
+          }
+        }
+
+        let layout = loadLayout();
+
+        /* ─────────────────────────────────────────
+           ELEMENT REFS
+           ───────────────────────────────────────── */
+        const overlay    = document.getElementById('touch-overlay');
+        const uiBar      = document.getElementById('touch-ui-bar');
+        const editToolbar= document.getElementById('touch-edit-toolbar');
+        const editBtn    = document.getElementById('ctrl-edit-btn');
+        const doneBtn    = document.getElementById('touch-done-btn');
+        const resetBtn   = document.getElementById('touch-reset-btn');
+        const fsBtn      = document.getElementById('fullscreen-btn');
+
+        const BTN_IDS  = ['tc-dpad', 'tc-a', 'tc-b', 'tc-x', 'tc-y', 'tc-l', 'tc-r', 'tc-start', 'tc-select'];
+        const BTN_KEYS = ['dpad',    'a',    'b',    'x',    'y',    'l',    'r',    'start',    'select'];
+
+        /* ─────────────────────────────────────────
+           APPLY LAYOUT → DOM
+           ───────────────────────────────────────── */
+        function applyOneBtn(id, spec) {
+          const el = document.getElementById(id);
+          if (!el) return;
+          const x = (spec.cx / 100) * window.innerWidth;
+          const y = (spec.cy / 100) * window.innerHeight;
+          // Sync D-pad arrow/dot scaling CSS property
+          if (id === 'tc-dpad' && spec.size) {
+            el.style.setProperty('--dpad-sz', spec.size + 'px');
+          }
+          el.style.left = x + 'px';
+          el.style.top  = y + 'px';
+          if (spec.size !== undefined) {
+            el.style.width  = spec.size + 'px';
+            el.style.height = spec.size + 'px';
+          } else {
+            el.style.width  = spec.w + 'px';
+            el.style.height = spec.h + 'px';
+          }
+        }
+
+        function applyLayout() {
+          BTN_IDS.forEach((id, i) => applyOneBtn(id, layout.buttons[BTN_KEYS[i]]));
+        }
+
+        /* ─────────────────────────────────────────
+           SHOW / HIDE CONTROLS
+           Public API for Phaser settings scene
+           ───────────────────────────────────────── */
+        function setVisible(v) {
+          overlay.style.display = v ? 'block' : 'none';
+        }
+
+        window.getMobileControlsEnabled = () => layout.enabled;
+        window.setMobileControlsEnabled = (v) => {
+          layout.enabled = !!v;
+          setVisible(layout.enabled);
+          saveLayout();
+        };
+
+        // Always show UI bar on touch; show fullscreen btn on all
+        uiBar.style.display = 'flex';
+        if (editBtn) editBtn.style.display = isTouchDevice ? 'flex' : 'none';
+
+        setVisible(layout.enabled);
+        applyLayout();
+
+        /* ─────────────────────────────────────────
+           D-PAD  — angle-based swipe/slide detection
+           ───────────────────────────────────────── */
+        (function setupDpad() {
+          const dpad = document.getElementById('tc-dpad');
+          if (!dpad) return;
+
+          let touchId = null;
+
+          function angle2dirs(touch) {
+            const r  = dpad.getBoundingClientRect();
+            const cx = r.left + r.width / 2;
+            const cy = r.top  + r.height / 2;
+            const dx = touch.clientX - cx;
+            const dy = touch.clientY - cy;
+            const dead = r.width * 0.15;
+            if (Math.hypot(dx, dy) < dead)
+              return { up:false, down:false, left:false, right:false };
+            const a = Math.atan2(dy, dx) * 180 / Math.PI;
+            return {
+              right: a >= -45 && a < 45,
+              down:  a >= 45  && a < 135,
+              left:  a >= 135 || a < -135,
+              up:    a >= -135 && a < -45
+            };
+          }
+
+          function applyDirs(d) {
+            window.virtualControlsState.up    = d.up;
+            window.virtualControlsState.down  = d.down;
+            window.virtualControlsState.left  = d.left;
+            window.virtualControlsState.right = d.right;
+            document.getElementById('dpad-ind-up').classList.toggle('pressed',    d.up);
+            document.getElementById('dpad-ind-down').classList.toggle('pressed',  d.down);
+            document.getElementById('dpad-ind-left').classList.toggle('pressed',  d.left);
+            document.getElementById('dpad-ind-right').classList.toggle('pressed', d.right);
+          }
+
+          function clearDirs() {
+            applyDirs({up:false, down:false, left:false, right:false});
+          }
+
+          dpad.addEventListener('touchstart', (e) => {
+            if (overlay.classList.contains('edit-mode')) return;
+            if (e.touches.length >= 2) return; // let pinch-to-zoom through
+            e.preventDefault();
+            if (touchId === null) {
+              touchId = e.changedTouches[0].identifier;
+              applyDirs(angle2dirs(e.changedTouches[0]));
+            }
+          }, { passive: false });
+
+          dpad.addEventListener('touchmove', (e) => {
+            if (overlay.classList.contains('edit-mode')) return;
+            if (e.touches.length >= 2) return; // let pinch-to-zoom through
+            e.preventDefault();
+            for (let t of e.changedTouches) {
+              if (t.identifier === touchId) { applyDirs(angle2dirs(t)); break; }
+            }
+          }, { passive: false });
+
+          dpad.addEventListener('touchend', (e) => {
+            if (overlay.classList.contains('edit-mode')) return;
+            e.preventDefault();
+            for (let t of e.changedTouches) {
+              if (t.identifier === touchId) { touchId = null; clearDirs(); break; }
+            }
+          }, { passive: false });
+
+          dpad.addEventListener('touchcancel', () => { touchId = null; clearDirs(); });
+
+          // Mouse support (desktop testing)
+          let mdown = false;
+          dpad.addEventListener('mousedown', (e) => {
+            if (overlay.classList.contains('edit-mode')) return;
+            mdown = true;
+            applyDirs(angle2dirs(e));
+          });
+          dpad.addEventListener('mousemove', (e) => {
+            if (mdown) applyDirs(angle2dirs(e));
+          });
+          document.addEventListener('mouseup', () => { if (mdown) { mdown = false; clearDirs(); } });
+        })();
+
+        /* ─────────────────────────────────────────
+           ACTION BUTTONS  (A, B, START, SELECT)
+           ───────────────────────────────────────── */
+        function setupPressBtn(id, key) {
+          const el = document.getElementById(id);
+          if (!el) return;
+
+          function press(e) {
+            if (overlay.classList.contains('edit-mode')) return;
+            if (e.touches && e.touches.length >= 2) return; // let pinch-to-zoom through
+            e.preventDefault();
+            window.virtualControlsState[key] = true;
+            el.classList.add('pressed');
+          }
+          function release(e) {
+            if (overlay.classList.contains('edit-mode')) return;
+            e.preventDefault();
+            window.virtualControlsState[key] = false;
+            el.classList.remove('pressed');
+          }
+
+          el.addEventListener('touchstart',  press,   { passive: false });
+          el.addEventListener('touchend',    release, { passive: false });
+          el.addEventListener('touchcancel', release, { passive: false });
+          el.addEventListener('mousedown',   press);
+          el.addEventListener('mouseup',     release);
+          el.addEventListener('mouseleave',  release);
+        }
+
+        setupPressBtn('tc-a',      'a');
+        setupPressBtn('tc-b',      'b');
+        setupPressBtn('tc-start',  'start');
+        setupPressBtn('tc-select', 'select');
+
+        /* ─────────────────────────────────────────
+           SYNTHETIC KEY BUTTONS  (X, Y, L, R)
+           Dispatch real KeyboardEvents so Phaser's
+           keyboard plugin picks them up directly —
+           matches what GamepadManager does for these
+           same actions from a real controller.
+           X → Semicolon | Y → Space
+           L → Slash     | R → KeyQ (spawn-shift)
+           ───────────────────────────────────────── */
+        function dispatchSyntheticKey(code, isDown) {
+          const type = isDown ? 'keydown' : 'keyup';
+          const key  = code === 'Space' ? ' ' : code.replace(/^Key/, '');
+          window.dispatchEvent(new KeyboardEvent(type, {
+            code, key, bubbles: true, cancelable: true
+          }));
+        }
+
+        // mappingKey: key in window.TOUCH_MAPPING (e.g. 'x','y','l','r')
+        // fallbackCode: used if TOUCH_MAPPING not ready (should match default mapping)
+        function setupSyntheticBtn(id, mappingKey, fallbackCode) {
+          const el = document.getElementById(id);
+          if (!el) return;
+          function currentCode() {
+            return (window.TOUCH_MAPPING && window.TOUCH_MAPPING[mappingKey]) || fallbackCode;
+          }
+          function press(e) {
+            if (overlay.classList.contains('edit-mode')) return;
+            if (e.touches && e.touches.length >= 2) return; // let pinch-to-zoom through
+            e.preventDefault();
+            el.classList.add('pressed');
+            dispatchSyntheticKey(currentCode(), true);
+          }
+          function release(e) {
+            if (overlay.classList.contains('edit-mode')) return;
+            e.preventDefault();
+            el.classList.remove('pressed');
+            dispatchSyntheticKey(currentCode(), false);
+          }
+          el.addEventListener('touchstart',  press,   { passive: false });
+          el.addEventListener('touchend',    release, { passive: false });
+          el.addEventListener('touchcancel', release, { passive: false });
+          el.addEventListener('mousedown',   press);
+          el.addEventListener('mouseup',     release);
+          el.addEventListener('mouseleave',  release);
+        }
+
+        setupSyntheticBtn('tc-x', 'x', 'Semicolon');
+        setupSyntheticBtn('tc-y', 'y', 'Space');
+        setupSyntheticBtn('tc-l', 'l', 'Slash');
+        setupSyntheticBtn('tc-r', 'r', 'KeyQ');
+
+        /* ─────────────────────────────────────────
+           EDIT MODE
+           ───────────────────────────────────────── */
+        let editMode = false;
+
+        function enterEdit() {
+          editMode = true;
+          overlay.classList.add('edit-mode');
+          editToolbar.classList.add('visible');
+          if (editBtn) { editBtn.textContent = '✕'; editBtn.classList.add('edit-active'); }
+        }
+
+        function exitEdit() {
+          editMode = false;
+          overlay.classList.remove('edit-mode');
+          editToolbar.classList.remove('visible');
+          if (editBtn) { editBtn.textContent = '✏'; editBtn.classList.remove('edit-active'); }
+          snapshotLayout();
+        }
+
+        function snapshotLayout() {
+          BTN_IDS.forEach((id, i) => {
+            const el  = document.getElementById(id);
+            if (!el) return;
+            const r   = el.getBoundingClientRect();
+            const cx  = ((r.left + r.width  / 2) / window.innerWidth)  * 100;
+            const cy  = ((r.top  + r.height / 2) / window.innerHeight) * 100;
+            const key = BTN_KEYS[i];
+            const cur = layout.buttons[key];
+            if (cur.size !== undefined) {
+              layout.buttons[key] = { cx, cy, size: r.width };
+            } else {
+              layout.buttons[key] = { cx, cy, w: r.width, h: r.height };
+            }
+          });
+          saveLayout();
+        }
+
+        // Expose for Settings scene to trigger directly
+        window.__enterTouchEditMode = enterEdit;
+        window.__exitTouchEditMode  = exitEdit;
+
+        if (editBtn)  editBtn.addEventListener('click', () => editMode ? exitEdit() : enterEdit());
+        if (doneBtn)  doneBtn.addEventListener('click', exitEdit);
+        if (resetBtn) resetBtn.addEventListener('click', () => {
+          layout.buttons = getDefaultLayout().buttons;
+          applyLayout();
+          saveLayout();
+        });
+
+        /* ─────────────────────────────────────────
+           DRAG — each button in edit mode
+           ───────────────────────────────────────── */
+        BTN_IDS.forEach((id) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+
+          let dragging = false;
+          let dragTid  = null;
+          let sx, sy, selX, selY;
+
+          function startDrag(cx, cy) {
+            dragging = true;
+            sx   = cx;
+            sy   = cy;
+            selX = parseFloat(el.style.left)  || 0;
+            selY = parseFloat(el.style.top)   || 0;
+            el.style.transition = 'none';
+          }
+
+          function moveDrag(cx, cy) {
+            if (!dragging) return;
+            let nx = selX + (cx - sx);
+            let ny = selY + (cy - sy);
+            const hw = parseFloat(el.style.width)  / 2;
+            const hh = parseFloat(el.style.height) / 2;
+            nx = Math.max(hw, Math.min(window.innerWidth  - hw, nx));
+            ny = Math.max(hh, Math.min(window.innerHeight - hh, ny));
+            el.style.left = nx + 'px';
+            el.style.top  = ny + 'px';
+          }
+
+          el.addEventListener('touchstart', (e) => {
+            if (!editMode) return;
+            if (e.target.classList.contains('tc-resize-handle')) return;
+            e.stopPropagation(); e.preventDefault();
+            if (dragTid === null) {
+              dragTid = e.changedTouches[0].identifier;
+              startDrag(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+            }
+          }, { passive: false });
+
+          el.addEventListener('touchmove', (e) => {
+            if (!editMode || !dragging) return;
+            e.preventDefault();
+            for (let t of e.changedTouches) {
+              if (t.identifier === dragTid) { moveDrag(t.clientX, t.clientY); break; }
+            }
+          }, { passive: false });
+
+          el.addEventListener('touchend', (e) => {
+            for (let t of e.changedTouches) {
+              if (t.identifier === dragTid) { dragTid = null; dragging = false; break; }
+            }
+          }, { passive: false });
+
+          // Desktop drag
+          el.addEventListener('mousedown', (e) => {
+            if (!editMode) return;
+            if (e.target.classList.contains('tc-resize-handle')) return;
+            e.preventDefault();
+            startDrag(e.clientX, e.clientY);
+          });
+
+          document.addEventListener('mousemove', (e) => {
+            if (dragging) moveDrag(e.clientX, e.clientY);
+          });
+          document.addEventListener('mouseup', () => { dragging = false; });
+        });
+
+        /* ─────────────────────────────────────────
+           RESIZE HANDLES
+           ───────────────────────────────────────── */
+        BTN_IDS.forEach((id) => {
+          const el     = document.getElementById(id);
+          if (!el) return;
+          const handle = el.querySelector('.tc-resize-handle');
+          if (!handle) return;
+
+          let resizing = false;
+          let rTid     = null;
+          let rx0, ry0, rw0, rh0;
+          const isSquare = ['tc-dpad', 'tc-a', 'tc-b', 'tc-x', 'tc-y'].includes(id);
+
+          function startResize(cx, cy) {
+            resizing = true;
+            rx0 = cx; ry0 = cy;
+            rw0 = parseFloat(el.style.width);
+            rh0 = parseFloat(el.style.height);
+            el.style.transition = 'none';
+          }
+
+          function doResize(cx, cy) {
+            if (!resizing) return;
+            const dx = cx - rx0;
+            const dy = cy - ry0;
+            if (isSquare) {
+              const ns = Math.max(48, rw0 + (dx + dy) / 2 * 1.4);
+              el.style.width  = ns + 'px';
+              el.style.height = ns + 'px';
+              // Keep D-pad arrow/dot sizes in sync with the container
+              if (id === 'tc-dpad') {
+                el.style.setProperty('--dpad-sz', ns + 'px');
+              }
+            } else {
+              el.style.width  = Math.max(60, rw0 + dx) + 'px';
+              el.style.height = Math.max(30, rh0 + dy) + 'px';
+            }
+          }
+
+          handle.addEventListener('touchstart', (e) => {
+            if (!editMode) return;
+            e.stopPropagation(); e.preventDefault();
+            if (rTid === null) {
+              rTid = e.changedTouches[0].identifier;
+              startResize(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+            }
+          }, { passive: false });
+
+          handle.addEventListener('touchmove', (e) => {
+            if (!resizing) return;
+            e.preventDefault();
+            for (let t of e.changedTouches) {
+              if (t.identifier === rTid) { doResize(t.clientX, t.clientY); break; }
+            }
+          }, { passive: false });
+
+          handle.addEventListener('touchend', () => { rTid = null; resizing = false; });
+
+          handle.addEventListener('mousedown', (e) => {
+            if (!editMode) return;
+            e.stopPropagation(); e.preventDefault();
+            startResize(e.clientX, e.clientY);
+          });
+
+          document.addEventListener('mousemove', (e) => { if (resizing) doResize(e.clientX, e.clientY); });
+          document.addEventListener('mouseup',   () => { resizing = false; });
+        });
+
+        /* ─────────────────────────────────────────
+           FULLSCREEN
+           ───────────────────────────────────────── */
+        if (fsBtn) {
+          fsBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const d = document;
+            const el = document.documentElement;
+            if (!d.fullscreenElement && !d.webkitFullscreenElement) {
+              const fn = el.requestFullscreen || el.webkitRequestFullscreen;
+              if (fn) fn.call(el, { navigationUI: 'hide' });
+            } else {
+              const fn = d.exitFullscreen || d.webkitExitFullscreen;
+              if (fn) fn.call(d);
+            }
+          });
+        }
+
+        /* ─────────────────────────────────────────
+           RE-APPLY ON RESIZE / ORIENTATION CHANGE
+           (percentages → pixels needs recalculating)
+           ───────────────────────────────────────── */
+        window.addEventListener('resize', applyLayout);
+        window.addEventListener('orientationchange', () => setTimeout(applyLayout, 150));
+
+        /* ─────────────────────────────────────────
+           PREVENT SCROLL ON BODY (allow pinch-to-zoom)
+           ───────────────────────────────────────── */
+        document.body.addEventListener('touchmove', (e) => {
+          // Only block single-finger scroll; let 2-finger pinch zoom pass through
+          if (e.touches.length < 2) e.preventDefault();
+        }, { passive: false });
+
+      })();
+    </script>
+  </body>
+</html>
